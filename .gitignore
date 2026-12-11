@@ -1,0 +1,14 @@
+@"
+.vs/
+**/.vs/
+Debug/
+Release/
+x64/
+x86/
+build/
+*.obj
+*.o
+*.exe
+*.pdb
+*.ilk
+"@ | Set-Content .gitignore
