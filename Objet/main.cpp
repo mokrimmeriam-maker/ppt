@@ -46,6 +46,9 @@ sf::Vector2f positionObjet(const Objet* objet) {
     if (objet->getNom() == "Livre ancien") {
         return { 322.f, 345.f };
     }
+    if (objet->getNom() == "Portrait") {
+        return { 395.f, 245.f };
+    }
     return { 395.f, 245.f };
 }
 
@@ -185,9 +188,14 @@ int main() {
     Indice* indice1 = new Indice("Parchemin", "Un vieux papier.", "Suite de nombres premiers : 2, 3, 5, 7...");
     ObjetInteractif* bougie = new ObjetInteractif("Bougie", "Eclaire les recoins de la piece.");
     Indice* recette = new Indice(
-        "Recette", "Une note posee dans la cuisine.", "La suite de Fibonacci commence par 1, 1, 2, 3, 5...");
-    ObjetInteractif* livreAncien = new ObjetInteractif(
-        "Livre ancien", "Un livre ouvert sur une suite de nombres.");
+        "Recette", "Une note posee dans la cuisine.",
+        "Pour repondre, comptez les bougies que vous avez trouvees dans le manoir.");
+    Indice* livreAncien = new Indice(
+        "Livre ancien", "Un livre ouvert sur une suite de nombres.",
+        "Dans cette suite, chaque nombre apres 1, 1 est la somme des deux nombres precedents.");
+    Indice* portrait = new Indice(
+        "Portrait", "Un portrait ancien accroche au grenier.",
+        "Souvenez-vous des objets presents au debut dans le Salon : une bougie, un parchemin et une cle.");
 
     EnigmeLogique* enigmeSalon = new EnigmeLogique(
         "Quel nombre suit logiquement : 2, 3, 5, 7 ?", "11", 2, false);
@@ -216,6 +224,7 @@ int main() {
     EnigmeObservation* enigmeGrenier = new EnigmeObservation(
         "Combien d'objets y avait-il au depart dans le salon ?", "3", 1, false);
     Chambre* grenier = new Chambre("Grenier", 3, nullptr);
+    grenier->ajouterObjet(portrait);
     grenier->enigmes.push_back(enigmeGrenier);
 
     Maison* maison = new Maison("Manoir Mystere");
@@ -259,6 +268,7 @@ int main() {
 
     std::string messageEtat = "Explorez le salon. Approchez-vous d'un objet et appuyez sur E.";
     std::string saisieReponse;
+    std::string questionEnCours;
     bool modeSaisieEnigme = false;
     bool joueurMarche = false;
     Enigme* enigmeActive = nullptr;
@@ -320,6 +330,27 @@ int main() {
     cadre.setScale({ 2.f, 2.f });
     cadre.setPosition({ 299.f, 154.f });
 
+    auto recommencerPartie = [&]() {
+        partie.recommencer();
+        joueur->chambreActuelle = salon;
+        salon->objets = { bougie, indice1, cleGrenier };
+        cuisine->objets = { recette };
+        bibliotheque->objets = { livreAncien };
+        grenier->objets = { portrait };
+        porteSalonCuisine->estVerrouillee = true;
+        enigmeSalon->estResolue = false;
+        enigmeCuisine->estResolue = false;
+        enigmeBibliotheque->estResolue = false;
+        enigmeGrenier->estResolue = false;
+        inventaire->objets.clear();
+        positionJoueur = { 142.f, 294.f };
+        modeSaisieEnigme = false;
+        saisieReponse.clear();
+        questionEnCours.clear();
+        horlogeJeu.restart();
+        messageEtat = "Nouvelle partie ! Deplacez-vous avec WASD ou les fleches.";
+    };
+
     while (window.isOpen()) {
         const float delta = std::min(horlogeDeplacement.restart().asSeconds(), 0.05f);
         size_t indexChambre = static_cast<size_t>(
@@ -334,12 +365,49 @@ int main() {
             if (partie.chronometre.tempsEcouler()) {
                 messageEtat = "Temps ecoule ! Appuyez sur Rejouer pour recommencer.";
                 partie.terminerPartie();
+                modeSaisieEnigme = false;
+                saisieReponse.clear();
+                questionEnCours.clear();
             }
         }
 
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) {
                 window.close();
+            }
+
+            if (const auto* souris = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (souris->button == sf::Mouse::Button::Left) {
+                    const sf::Vector2f positionSouris{
+                        static_cast<float>(souris->position.x),
+                        static_cast<float>(souris->position.y)
+                    };
+                    if (boutonRejouer.getGlobalBounds().contains(positionSouris)) {
+                        recommencerPartie();
+                        continue;
+                    }
+
+                    bool objetInventaireClique = false;
+                    for (size_t i = 0; i < inventaire->objets.size(); ++i) {
+                        const sf::FloatRect zoneObjet(
+                            { 650.f, 140.f + static_cast<float>(i) * 38.f }, { 320.f, 34.f });
+                        if (zoneObjet.contains(positionSouris)) {
+                            Objet* objet = inventaire->objets[i];
+                            if (Indice* indice = dynamic_cast<Indice*>(objet)) {
+                                indice->utiliser();
+                                messageEtat = "Indice [" + indice->getNom() + "] : " + indice->information;
+                            }
+                            else {
+                                messageEtat = objet->getDescription();
+                            }
+                            objetInventaireClique = true;
+                            break;
+                        }
+                    }
+                    if (objetInventaireClique) {
+                        continue;
+                    }
+                }
             }
 
             if (modeSaisieEnigme) {
@@ -364,6 +432,7 @@ int main() {
                         }
                         saisieReponse.clear();
                         modeSaisieEnigme = false;
+                        questionEnCours.clear();
                     }
                     else if (code >= 32 && code < 127) {
                         saisieReponse += static_cast<char>(code);
@@ -441,7 +510,8 @@ int main() {
                                 if (enigmeActive && !enigmeActive->estResolue) {
                                     modeSaisieEnigme = true;
                                     saisieReponse.clear();
-                                    messageEtat = "Enigme : " + enigmeActive->question;
+                                    questionEnCours = "Question : " + enigmeActive->question;
+                                    messageEtat = "Cliquez sur un indice dans l'inventaire pour obtenir de l'aide.";
                                 }
                                 else {
                                     messageEtat = "Cette enigme est deja resolue.";
@@ -461,32 +531,15 @@ int main() {
                         static_cast<float>(souris->position.x),
                         static_cast<float>(souris->position.y)
                     };
-                    if (boutonRejouer.getGlobalBounds().contains(positionSouris)) {
-                        partie.recommencer();
-                        joueur->chambreActuelle = salon;
-                        salon->objets = { bougie, indice1, cleGrenier };
-                        cuisine->objets = { recette };
-                        bibliotheque->objets = { livreAncien };
-                        porteSalonCuisine->estVerrouillee = true;
-                        enigmeSalon->estResolue = false;
-                        enigmeCuisine->estResolue = false;
-                        enigmeBibliotheque->estResolue = false;
-                        enigmeGrenier->estResolue = false;
-                        inventaire->objets.clear();
-                        positionJoueur = { 142.f, 294.f };
-                        modeSaisieEnigme = false;
-                        saisieReponse.clear();
-                        horlogeJeu.restart();
-                        messageEtat = "Nouvelle partie ! Deplacez-vous avec WASD ou les fleches.";
-                    }
-                    else if (boutonEnigme.getGlobalBounds().contains(positionSouris)) {
+                    if (boutonEnigme.getGlobalBounds().contains(positionSouris)) {
                         const sf::Vector2f positionEnigme{ 390.f, 222.f };
                         if (distanceBetween(positionJoueur, positionEnigme) < 58.f && joueur->chambreActuelle) {
                             enigmeActive = joueur->chambreActuelle->choisirEnigmeAleatoire();
                             if (enigmeActive && !enigmeActive->estResolue) {
                                 modeSaisieEnigme = true;
                                 saisieReponse.clear();
-                                messageEtat = "Enigme : " + enigmeActive->question;
+                                questionEnCours = "Question : " + enigmeActive->question;
+                                messageEtat = "Cliquez sur un indice dans l'inventaire pour obtenir de l'aide.";
                             }
                         }
                         else {
@@ -703,6 +756,8 @@ int main() {
             std::string("Mystere : ") + (partie.mystere.secretRevele ? "RESOLU" : "a decouvrir"),
             16, { 662.f, 380.f }, partie.mystere.secretRevele
                 ? sf::Color(125, 235, 145) : sf::Color(235, 175, 125));
+        dessinerTexte(window, font, "Cliquez sur un indice pour le consulter.", 14,
+            { 662.f, 416.f }, sf::Color(180, 185, 198));
 
         if (!modeSaisieEnigme && !partie.verifierFinPartie()) {
             std::string interaction;
@@ -736,8 +791,14 @@ int main() {
         dessinerTexte(window, font, "Examiner l'enigme", 15, { 57.f, 502.f });
         window.draw(boutonRejouer);
         dessinerTexte(window, font, "Rejouer", 16, { 878.f, 501.f });
-        dessinerTexte(window, font, "Deplacement : WASD ou fleches     Interagir : E     Enigme : approchez-vous du ?",
-            15, { 40.f, 548.f }, sf::Color(198, 208, 222));
+        if (modeSaisieEnigme) {
+            dessinerTexte(window, font, questionEnCours, 15, { 40.f, 548.f },
+                sf::Color(255, 225, 125));
+        }
+        else {
+            dessinerTexte(window, font, "Deplacement : WASD ou fleches     Interagir : E     Enigme : approchez-vous du ?",
+                15, { 40.f, 548.f }, sf::Color(198, 208, 222));
+        }
         dessinerTexte(window, font, messageEtat, 15, { 40.f, 568.f }, sf::Color(180, 225, 255));
 
         if (modeSaisieEnigme) {
@@ -759,6 +820,7 @@ int main() {
     delete bougie;
     delete recette;
     delete livreAncien;
+    delete portrait;
     delete enigmeSalon;
     delete enigmeCuisine;
     delete enigmeBibliotheque;
