@@ -1,9 +1,13 @@
 #include <SFML/Graphics.hpp>
+#include <algorithm>
+#include <cmath>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
-#include "jeu.h"
+#include "Jeu.h"
 #include "Joueur.h"
 #include "Inventaire.h"
 #include "Maison.h"
@@ -19,25 +23,170 @@
 #include "Score.h"
 #include "Mystere.h"
 
+namespace {
+constexpr float roomLeft = 40.f;
+constexpr float roomRight = 600.f;
+constexpr float roomTop = 95.f;
+constexpr float roomBottom = 450.f;
+
+float distanceBetween(sf::Vector2f a, sf::Vector2f b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+sf::Vector2f positionObjet(const Objet* objet, bool dansGrenier) {
+    if (dansGrenier) {
+        return { 0.f, 0.f };
+    }
+
+    if (objet->getNom() == "Bougie") {
+        return { 165.f, 240.f };
+    }
+    if (objet->getNom() == "Parchemin") {
+        return { 322.f, 345.f };
+    }
+    return { 395.f, 245.f };
+}
+
+void dessinerObjet(sf::RenderWindow& window, const Objet* objet, sf::Vector2f position) {
+    if (objet->getNom() == "Bougie") {
+        sf::CircleShape halo(22.f);
+        halo.setOrigin({ 22.f, 22.f });
+        halo.setPosition(position);
+        halo.setFillColor(sf::Color(255, 190, 75, 35));
+        window.draw(halo);
+
+        sf::RectangleShape cire({ 11.f, 22.f });
+        cire.setOrigin({ 5.5f, 11.f });
+        cire.setPosition(position);
+        cire.setFillColor(sf::Color(238, 224, 177));
+        window.draw(cire);
+
+        sf::CircleShape flamme(5.f);
+        flamme.setOrigin({ 5.f, 5.f });
+        flamme.setPosition({ position.x, position.y - 15.f });
+        flamme.setFillColor(sf::Color(255, 179, 54));
+        window.draw(flamme);
+        return;
+    }
+
+    if (objet->getNom() == "Cle rouillee") {
+        sf::CircleShape anneau(7.f);
+        anneau.setOrigin({ 7.f, 7.f });
+        anneau.setPosition({ position.x - 7.f, position.y });
+        anneau.setFillColor(sf::Color(0, 0, 0, 0));
+        anneau.setOutlineThickness(3.f);
+        anneau.setOutlineColor(sf::Color(224, 176, 76));
+        window.draw(anneau);
+
+        sf::RectangleShape tige({ 21.f, 4.f });
+        tige.setPosition({ position.x, position.y - 2.f });
+        tige.setFillColor(sf::Color(224, 176, 76));
+        window.draw(tige);
+
+        sf::RectangleShape dent({ 4.f, 8.f });
+        dent.setPosition({ position.x + 14.f, position.y });
+        dent.setFillColor(sf::Color(224, 176, 76));
+        window.draw(dent);
+        return;
+    }
+
+    sf::RectangleShape papier({ 23.f, 29.f });
+    papier.setOrigin({ 11.5f, 14.5f });
+    papier.setPosition(position);
+    papier.setFillColor(sf::Color(226, 211, 165));
+    papier.setOutlineThickness(2.f);
+    papier.setOutlineColor(sf::Color(126, 91, 52));
+    window.draw(papier);
+
+    sf::RectangleShape ecriture({ 13.f, 2.f });
+    ecriture.setPosition({ position.x - 6.f, position.y - 4.f });
+    ecriture.setFillColor(sf::Color(126, 91, 52));
+    window.draw(ecriture);
+    ecriture.setPosition({ position.x - 6.f, position.y + 2.f });
+    window.draw(ecriture);
+}
+
+bool chevauchementJoueur(sf::Vector2f centre, const sf::FloatRect& obstacle) {
+    const sf::FloatRect joueur({ centre.x - 9.f, centre.y - 7.f }, { 18.f, 18.f });
+    return joueur.findIntersection(obstacle).has_value();
+}
+
+void dessinerJoueur(sf::RenderWindow& window, sf::Vector2f position, bool marche,
+    float tempsAnimation, sf::Vector2f direction, const Objet* objetPorte) {
+    const float pas = marche && std::fmod(tempsAnimation, 0.24f) < 0.12f ? 3.f : 0.f;
+
+    sf::CircleShape ombre(13.f);
+    ombre.setOrigin({ 13.f, 6.f });
+    ombre.setPosition({ position.x, position.y + 12.f });
+    ombre.setScale({ 1.f, 0.55f });
+    ombre.setFillColor(sf::Color(18, 14, 14, 100));
+    window.draw(ombre);
+
+    sf::RectangleShape jambeGauche({ 7.f, 12.f });
+    jambeGauche.setPosition({ position.x - 8.f - pas, position.y - 9.f });
+    jambeGauche.setFillColor(sf::Color(48, 57, 78));
+    window.draw(jambeGauche);
+
+    sf::RectangleShape jambeDroite({ 7.f, 12.f });
+    jambeDroite.setPosition({ position.x + 1.f + pas, position.y - 9.f });
+    jambeDroite.setFillColor(sf::Color(48, 57, 78));
+    window.draw(jambeDroite);
+
+    sf::RectangleShape bras({ 6.f, 15.f });
+    bras.setPosition({ position.x + 7.f, position.y - 24.f });
+    bras.setFillColor(sf::Color(224, 173, 130));
+    window.draw(bras);
+
+    sf::RectangleShape corps({ 20.f, 19.f });
+    corps.setOrigin({ 10.f, 9.5f });
+    corps.setPosition({ position.x, position.y - 17.f });
+    corps.setFillColor(sf::Color(74, 129, 177));
+    corps.setOutlineThickness(1.f);
+    corps.setOutlineColor(sf::Color(37, 61, 91));
+    window.draw(corps);
+
+    sf::CircleShape tete(9.f);
+    tete.setOrigin({ 9.f, 9.f });
+    tete.setPosition({ position.x, position.y - 32.f });
+    tete.setFillColor(sf::Color(231, 187, 145));
+    window.draw(tete);
+
+    sf::RectangleShape cheveux({ 17.f, 7.f });
+    cheveux.setOrigin({ 8.5f, 3.5f });
+    cheveux.setPosition({ position.x, position.y - 39.f });
+    cheveux.setFillColor(sf::Color(73, 48, 38));
+    window.draw(cheveux);
+
+    sf::CircleShape oeil(1.4f);
+    oeil.setFillColor(sf::Color(42, 37, 36));
+    oeil.setPosition({ position.x - (direction.x < 0.f ? 4.f : 1.f), position.y - 32.f });
+    window.draw(oeil);
+    oeil.setPosition({ position.x + (direction.x < 0.f ? -1.f : 4.f), position.y - 32.f });
+    window.draw(oeil);
+
+    if (objetPorte) {
+        dessinerObjet(window, objetPorte, { position.x + 16.f, position.y - 18.f });
+    }
+}
+
+void dessinerTexte(sf::RenderWindow& window, const sf::Font& font, const std::string& contenu,
+    unsigned int taille, sf::Vector2f position, sf::Color couleur = sf::Color::White) {
+    sf::Text texte(font, contenu, taille);
+    texte.setPosition(position);
+    texte.setFillColor(couleur);
+    window.draw(texte);
+}
+}
+
 int main() {
-    // --- 1. Creation des objets, enigmes, chambres et du joueur ---
     Cle* cleGrenier = new Cle("Cle rouillee", "Ouvre la porte du grenier.");
     Indice* indice1 = new Indice("Parchemin", "Un vieux papier.", "Suite de nombres premiers : 2, 3, 5, 7...");
     ObjetInteractif* bougie = new ObjetInteractif("Bougie", "Eclaire les recoins de la piece.");
 
-    EnigmeLogique* enigme1 = new EnigmeLogique(
-        "Quel nombre suit logiquement : 2, 3, 5, 7 ?",
-        "11",
-        2,
-        false
-    );
-
-    EnigmeObservation* enigme2 = new EnigmeObservation(
-        "Combien d'objets y avait-il au depart dans le salon ?",
-        "3",
-        1,
-        false
-    );
+    EnigmeLogique* enigmeSalon = new EnigmeLogique(
+        "Quel nombre suit logiquement : 2, 3, 5, 7 ?", "11", 2, false);
+    EnigmeObservation* enigmeGrenier = new EnigmeObservation(
+        "Combien d'objets y avait-il au depart dans le salon ?", "3", 1, false);
 
     Porte* porteSalon = new Porte(false, nullptr);
     Porte* porteGrenier = new Porte(true, cleGrenier);
@@ -46,10 +195,10 @@ int main() {
     salon->ajouterObjet(bougie);
     salon->ajouterObjet(indice1);
     salon->ajouterObjet(cleGrenier);
-    salon->enigmes.push_back(enigme1);
+    salon->enigmes.push_back(enigmeSalon);
 
     Chambre* grenier = new Chambre("Grenier", 3, porteGrenier);
-    grenier->enigmes.push_back(enigme2);
+    grenier->enigmes.push_back(enigmeGrenier);
 
     Maison* maison = new Maison("Manoir Mystere");
     maison->ajouterChambre(salon);
@@ -57,89 +206,106 @@ int main() {
 
     Inventaire* inventaire = new Inventaire();
     Joueur* joueur = new Joueur("Meriam", inventaire, salon);
-
     jeu partie(joueur, maison, Chronometre(180, true), Score(0), Mystere(false));
     partie.commencerPatie();
 
-    // --- 2. Creation de la fenetre graphique (SFML 3) ---
-    sf::RenderWindow window(sf::VideoMode({ 1020u, 640u }), "Jeu Escape - Manoir Mystere");
+    sf::RenderWindow window(sf::VideoMode({ 1020u, 640u }), "Manoir Mystere - exploration 2D");
     window.setFramerateLimit(60);
+    window.setKeyRepeatEnabled(false);
 
     sf::Texture decorTexture;
-    const bool decorCharge = decorTexture.loadFromFile("assets/roguelikeIndoor_transparent.png");
+    bool decorCharge = decorTexture.loadFromFile("assets/roguelikeIndoor_transparent.png");
     if (!decorCharge) {
-        std::cerr << "Impossible de charger assets/roguelikeIndoor_transparent.png\n";
+        decorCharge = decorTexture.loadFromFile("Objet/assets/roguelikeIndoor_transparent.png");
+    }
+    if (!decorCharge) {
+        std::cerr << "Asset manquant : assets/roguelikeIndoor_transparent.png\n";
     }
     decorTexture.setSmooth(false);
 
-    sf::Sprite planteGauche(decorTexture, sf::IntRect({ 272, 0 }, { 16, 16 }));
-    planteGauche.setScale({ 3.f, 3.f });
-    planteGauche.setPosition({ 48.f, 398.f });
-
-    sf::Sprite planteDroite(decorTexture, sf::IntRect({ 288, 0 }, { 16, 16 }));
-    planteDroite.setScale({ 3.f, 3.f });
-    planteDroite.setPosition({ 544.f, 398.f });
-
-    sf::Sprite decorationMur(decorTexture, sf::IntRect({ 304, 0 }, { 16, 16 }));
-    decorationMur.setScale({ 2.f, 2.f });
-    decorationMur.setPosition({ 292.f, 315.f });
-
     sf::Font font;
-    if (!font.openFromFile("arial.ttf")) {
-        font.openFromFile("C:/Windows/Fonts/arial.ttf");
+    bool policeChargee = font.openFromFile("arial.ttf");
+    if (!policeChargee) {
+        policeChargee = font.openFromFile("C:/Windows/Fonts/arial.ttf");
+    }
+    if (!policeChargee) {
+        std::cerr << "Police introuvable : placez arial.ttf dans le dossier du jeu.\n";
+        return 1;
     }
 
-    std::string messageEtat = "Bienvenue ! Cliquez sur un objet pour le ramasser.";
-    std::string saisieReponse = "";
+    std::string messageEtat = "Explorez le salon. Approchez-vous d'un objet et appuyez sur E.";
+    std::string saisieReponse;
     bool modeSaisieEnigme = false;
+    bool joueurMarche = false;
     Enigme* enigmeActive = nullptr;
-    sf::Clock clockTick;
+    sf::Vector2f positionJoueur{ 142.f, 294.f };
+    sf::Vector2f directionJoueur{ 1.f, 0.f };
+    sf::Clock horlogeJeu;
+    sf::Clock horlogeDeplacement;
+    sf::Clock horlogeAnimation;
 
-    // Boutons d'action
-    sf::RectangleShape btnEnigme({ 220.f, 48.f });
-    btnEnigme.setPosition({ 40.f, 480.f });
-    btnEnigme.setFillColor(sf::Color(65, 125, 185));
-
-    sf::RectangleShape btnPorte({ 240.f, 48.f });
-    btnPorte.setPosition({ 280.f, 480.f });
-    btnPorte.setFillColor(sf::Color(165, 110, 50));
-
-    sf::RectangleShape btnRejouer({ 140.f, 48.f });
-    btnRejouer.setPosition({ 820.f, 540.f });
-    btnRejouer.setFillColor(sf::Color(80, 145, 95));
-
-    // Panneaux visuels
     sf::RectangleShape barreHud({ 940.f, 55.f });
     barreHud.setPosition({ 40.f, 20.f });
     barreHud.setFillColor(sf::Color(35, 39, 52));
     barreHud.setOutlineThickness(1.5f);
     barreHud.setOutlineColor(sf::Color(95, 110, 140));
 
-    sf::RectangleShape panneauDroit({ 340.f, 415.f });
-    panneauDroit.setPosition({ 640.f, 95.f });
-    panneauDroit.setFillColor(sf::Color(35, 39, 52));
-    panneauDroit.setOutlineThickness(1.5f);
-    panneauDroit.setOutlineColor(sf::Color(95, 110, 140));
+    sf::RectangleShape panneauInventaire({ 340.f, 355.f });
+    panneauInventaire.setPosition({ 640.f, 95.f });
+    panneauInventaire.setFillColor(sf::Color(35, 39, 52));
+    panneauInventaire.setOutlineThickness(1.5f);
+    panneauInventaire.setOutlineColor(sf::Color(95, 110, 140));
 
-    sf::RectangleShape murPiece({ 560.f, 252.f });
-    murPiece.setPosition({ 40.f, 95.f });
+    sf::RectangleShape boutonEnigme({ 200.f, 42.f });
+    boutonEnigme.setPosition({ 40.f, 490.f });
+    boutonEnigme.setFillColor(sf::Color(65, 125, 185));
 
-    sf::RectangleShape solPiece({ 560.f, 118.f });
-    solPiece.setPosition({ 40.f, 347.f });
+    sf::RectangleShape boutonRejouer({ 140.f, 42.f });
+    boutonRejouer.setPosition({ 840.f, 490.f });
+    boutonRejouer.setFillColor(sf::Color(80, 145, 95));
 
-    sf::RectangleShape plinthe({ 560.f, 8.f });
-    plinthe.setPosition({ 40.f, 343.f });
+    sf::RectangleShape mur({ 560.f, 355.f });
+    mur.setPosition({ roomLeft, roomTop });
+    sf::RectangleShape sol({ 528.f, 300.f });
+    sol.setPosition({ 56.f, 130.f });
+    sf::RectangleShape tapis({ 205.f, 104.f });
+    tapis.setPosition({ 207.f, 235.f });
+    tapis.setFillColor(sf::Color(116, 49, 45));
+    tapis.setOutlineThickness(4.f);
+    tapis.setOutlineColor(sf::Color(185, 133, 74));
 
-    sf::RectangleShape jointSol({ 2.f, 118.f });
-    jointSol.setFillColor(sf::Color(49, 37, 34));
+    sf::RectangleShape meuble({ 120.f, 28.f });
+    meuble.setPosition({ 91.f, 146.f });
+    sf::RectangleShape meubleDessus({ 128.f, 9.f });
+    meubleDessus.setPosition({ 87.f, 142.f });
+    sf::RectangleShape tiroir({ 29.f, 15.f });
+    sf::RectangleShape table({ 87.f, 47.f });
+    sf::RectangleShape tableDessus({ 95.f, 11.f });
 
-    // --- 3. Boucle principale du jeu ---
+    sf::RectangleShape porteVisuelle({ 22.f, 62.f });
+    sf::RectangleShape poignee({ 4.f, 4.f });
+    poignee.setFillColor(sf::Color(237, 191, 83));
+
+    sf::Sprite planteGauche(decorTexture, sf::IntRect({ 272, 0 }, { 16, 16 }));
+    planteGauche.setScale({ 3.f, 3.f });
+    planteGauche.setPosition({ 62.f, 364.f });
+    sf::Sprite planteDroite(decorTexture, sf::IntRect({ 288, 0 }, { 16, 16 }));
+    planteDroite.setScale({ 3.f, 3.f });
+    planteDroite.setPosition({ 526.f, 364.f });
+    sf::Sprite cadre(decorTexture, sf::IntRect({ 304, 0 }, { 16, 16 }));
+    cadre.setScale({ 2.f, 2.f });
+    cadre.setPosition({ 299.f, 154.f });
+
     while (window.isOpen()) {
-        if (clockTick.getElapsedTime().asSeconds() >= 1.0f && !partie.verifierFinPartie()) {
+        const float delta = std::min(horlogeDeplacement.restart().asSeconds(), 0.05f);
+        bool dansGrenier = joueur->chambreActuelle == grenier;
+        const bool partieTerminee = partie.verifierFinPartie();
+
+        if (horlogeJeu.getElapsedTime().asSeconds() >= 1.f && !partieTerminee) {
             partie.chronometre.reduireTemps(1);
-            clockTick.restart();
+            horlogeJeu.restart();
             if (partie.chronometre.tempsEcouler()) {
-                messageEtat = "Temps ecoule ! La partie est terminee.";
+                messageEtat = "Temps ecoule ! Appuyez sur Rejouer pour recommencer.";
                 partie.terminerPartie();
             }
         }
@@ -150,26 +316,24 @@ int main() {
             }
 
             if (modeSaisieEnigme) {
-                if (const auto* textEntered = event->getIf<sf::Event::TextEntered>()) {
-                    char32_t code = textEntered->unicode;
-                    if (code == U'\b') {
-                        if (!saisieReponse.empty()) {
-                            saisieReponse.pop_back();
-                        }
+                if (const auto* texte = event->getIf<sf::Event::TextEntered>()) {
+                    const char32_t code = texte->unicode;
+                    if (code == U'\b' && !saisieReponse.empty()) {
+                        saisieReponse.pop_back();
                     }
                     else if (code == U'\r' || code == U'\n') {
                         if (enigmeActive && joueur->resoudreEnigme(enigmeActive, saisieReponse)) {
                             partie.score.ajouterPoints(30);
-                            messageEtat = "Bonne reponse ! Enigme resolue (+30 pts).";
-                            if (joueur->chambreActuelle == grenier) {
+                            messageEtat = "Bonne reponse ! +30 points.";
+                            if (dansGrenier) {
                                 partie.mystere.revelerSecret();
                                 partie.terminerPartie();
-                                messageEtat = "Victoire ! Vous avez resolu le mystere du manoir !";
+                                messageEtat = "Victoire ! Le mystere du manoir est resolu.";
                             }
                         }
                         else {
                             partie.score.retirerPoints(5);
-                            messageEtat = "Mauvaise reponse (-5 pts). Cliquez sur 'Resoudre Enigme' pour reessayer.";
+                            messageEtat = "Mauvaise reponse (-5 points). Reessayez avec E.";
                         }
                         saisieReponse.clear();
                         modeSaisieEnigme = false;
@@ -178,219 +342,360 @@ int main() {
                         saisieReponse += static_cast<char>(code);
                     }
                 }
+                continue;
             }
 
-            if (const auto* mouseBtn = event->getIf<sf::Event::MouseButtonPressed>()) {
-                if (mouseBtn->button == sf::Mouse::Button::Left) {
-                    float mx = static_cast<float>(mouseBtn->position.x);
-                    float my = static_cast<float>(mouseBtn->position.y);
-
-                    if (btnRejouer.getGlobalBounds().contains({ mx, my })) {
-                        partie.recommencer();
-                        joueur->chambreActuelle = salon;
-                        enigme1->estResolue = false;
-                        enigme2->estResolue = false;
-                        modeSaisieEnigme = false;
-                        saisieReponse.clear();
-                        messageEtat = "Partie relancee !";
+            if (const auto* clavier = event->getIf<sf::Event::KeyPressed>()) {
+                if (clavier->code == sf::Keyboard::Key::E && !partie.verifierFinPartie()) {
+                    Chambre* chambre = joueur->chambreActuelle;
+                    Objet* objetProche = nullptr;
+                    float distanceObjet = 45.f;
+                    if (chambre) {
+                        for (Objet* objet : chambre->objets) {
+                            const float distance = distanceBetween(positionJoueur, positionObjet(objet, dansGrenier));
+                            if (distance < distanceObjet) {
+                                distanceObjet = distance;
+                                objetProche = objet;
+                            }
+                        }
                     }
 
-                    if (!partie.verifierFinPartie()) {
-                        if (btnEnigme.getGlobalBounds().contains({ mx, my }) && joueur->chambreActuelle) {
+                    if (objetProche) {
+                        joueur->ramasserObje(objetProche);
+                        if (Indice* indice = dynamic_cast<Indice*>(objetProche)) {
+                            partie.mystere.ajouterIndice(indice);
+                            messageEtat = "Indice ramasse : " + indice->information;
+                        }
+                        else {
+                            messageEtat = objetProche->getNom() + " ajoute a l'inventaire.";
+                        }
+                        chambre->objets.erase(
+                            std::remove(chambre->objets.begin(), chambre->objets.end(), objetProche),
+                            chambre->objets.end());
+                        partie.score.ajouterPoints(10);
+                    }
+                    else {
+                        const sf::Vector2f positionPorte = dansGrenier
+                            ? sf::Vector2f{ 72.f, 278.f }
+                            : sf::Vector2f{ 572.f, 278.f };
+                        if (distanceBetween(positionJoueur, positionPorte) < 54.f) {
+                            if (dansGrenier) {
+                                joueur->exploreChambre(salon);
+                                positionJoueur = { 548.f, 278.f };
+                                messageEtat = "Vous revenez dans le Salon.";
+                            }
+                            else {
+                                Cle* cle = dynamic_cast<Cle*>(inventaire->chercherObjet("Cle rouillee"));
+                                const bool premiereOuverture = porteGrenier->estVerrouillee;
+                                if (porteGrenier->deverrouiller(cle)) {
+                                    porteGrenier->ouvrir();
+                                    joueur->exploreChambre(grenier);
+                                    positionJoueur = { 94.f, 278.f };
+                                    if (premiereOuverture) {
+                                        partie.score.ajouterPoints(40);
+                                        messageEtat = "La cle ouvre la porte. Vous entrez dans le Grenier (+40).";
+                                    }
+                                    else {
+                                        messageEtat = "Vous entrez dans le Grenier.";
+                                    }
+                                }
+                                else {
+                                    messageEtat = "Porte verrouillee : trouvez la cle rouillee dans le Salon.";
+                                }
+                            }
+                        }
+                        else {
+                            const sf::Vector2f positionEnigme = dansGrenier
+                                ? sf::Vector2f{ 390.f, 222.f }
+                                : sf::Vector2f{ 390.f, 222.f };
+                            if (distanceBetween(positionJoueur, positionEnigme) < 58.f && chambre) {
+                                enigmeActive = chambre->choisirEnigmeAleatoire();
+                                if (enigmeActive && !enigmeActive->estResolue) {
+                                    modeSaisieEnigme = true;
+                                    saisieReponse.clear();
+                                    messageEtat = "Enigme : " + enigmeActive->question;
+                                }
+                                else {
+                                    messageEtat = "Cette enigme est deja resolue.";
+                                }
+                            }
+                            else {
+                                messageEtat = "Approchez-vous d'un objet, de la porte ou du point d'enigme.";
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (const auto* souris = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (souris->button == sf::Mouse::Button::Left) {
+                    const sf::Vector2f positionSouris{
+                        static_cast<float>(souris->position.x),
+                        static_cast<float>(souris->position.y)
+                    };
+                    if (boutonRejouer.getGlobalBounds().contains(positionSouris)) {
+                        partie.recommencer();
+                        joueur->chambreActuelle = salon;
+                        salon->objets = { bougie, indice1, cleGrenier };
+                        porteGrenier->estVerrouillee = true;
+                        enigmeSalon->estResolue = false;
+                        enigmeGrenier->estResolue = false;
+                        inventaire->objets.clear();
+                        positionJoueur = { 142.f, 294.f };
+                        modeSaisieEnigme = false;
+                        saisieReponse.clear();
+                        horlogeJeu.restart();
+                        messageEtat = "Nouvelle partie ! Deplacez-vous avec WASD ou les fleches.";
+                    }
+                    else if (boutonEnigme.getGlobalBounds().contains(positionSouris)) {
+                        const sf::Vector2f positionEnigme{ 390.f, 222.f };
+                        if (distanceBetween(positionJoueur, positionEnigme) < 58.f && joueur->chambreActuelle) {
                             enigmeActive = joueur->chambreActuelle->choisirEnigmeAleatoire();
                             if (enigmeActive && !enigmeActive->estResolue) {
                                 modeSaisieEnigme = true;
                                 saisieReponse.clear();
-                                messageEtat = "Enigme : " + enigmeActive->question + " (tapez + Entree)";
-                            }
-                            else {
-                                messageEtat = "Toutes les enigmes de cette piece sont deja resolues !";
+                                messageEtat = "Enigme : " + enigmeActive->question;
                             }
                         }
-
-                        if (btnPorte.getGlobalBounds().contains({ mx, my })) {
-                            if (joueur->chambreActuelle == salon) {
-                                Cle* cle = dynamic_cast<Cle*>(inventaire->chercherObjet("Cle rouillee"));
-                                if (grenier->porte && grenier->porte->deverrouiller(cle)) {
-                                    grenier->porte->ouvrir();
-                                    joueur->exploreChambre(grenier);
-                                    partie.score.ajouterPoints(40);
-                                    messageEtat = "Porte deverrouillee ! Vous entrez dans le Grenier (+40 pts).";
-                                }
-                                else {
-                                    messageEtat = "Porte verrouillee ! Ramassez la 'Cle rouillee' dans le salon.";
-                                }
-                            }
-                            else {
-                                joueur->exploreChambre(salon);
-                                messageEtat = "Vous revenez dans le Salon.";
-                            }
-                        }
-
-                        Chambre* courante = joueur->chambreActuelle;
-                        if (courante) {
-                            for (size_t i = 0; i < courante->objets.size(); ++i) {
-                                sf::FloatRect zoneObjet({ 40.f, 145.f + static_cast<float>(i) * 58.f }, { 540.f, 46.f });
-                                if (zoneObjet.contains({ mx, my })) {
-                                    Objet* obj = courante->objets[i];
-                                    joueur->ramasserObje(obj);
-                                    if (Indice* ind = dynamic_cast<Indice*>(obj)) {
-                                        partie.mystere.ajouterIndice(ind);
-                                        messageEtat = "Indice trouve : " + ind->information;
-                                    }
-                                    else {
-                                        messageEtat = "Objet ramasse : " + obj->getNom();
-                                    }
-                                    courante->objets.erase(courante->objets.begin() + static_cast<long>(i));
-                                    partie.score.ajouterPoints(10);
-                                    break;
-                                }
-                            }
+                        else {
+                            messageEtat = "Approchez-vous du point d'enigme avant de cliquer.";
                         }
                     }
                 }
             }
         }
 
-        // --- 4. Dessin de l'interface ---
-        window.clear(sf::Color(22, 25, 34));
-
-        const bool dansGrenier = joueur->chambreActuelle == grenier;
-        murPiece.setFillColor(dansGrenier ? sf::Color(73, 67, 61) : sf::Color(104, 73, 57));
-        solPiece.setFillColor(dansGrenier ? sf::Color(67, 59, 49) : sf::Color(105, 70, 43));
-        plinthe.setFillColor(dansGrenier ? sf::Color(125, 111, 91) : sf::Color(157, 111, 66));
-
-        window.draw(murPiece);
-        window.draw(solPiece);
-        window.draw(plinthe);
-        for (int x = 96; x < 600; x += 56) {
-            jointSol.setPosition({ static_cast<float>(x), 347.f });
-            window.draw(jointSol);
-        }
-        if (decorCharge) {
-            if (dansGrenier) {
-                window.draw(decorationMur);
+        dansGrenier = joueur->chambreActuelle == grenier;
+        joueurMarche = false;
+        if (!modeSaisieEnigme && !partie.verifierFinPartie()) {
+            sf::Vector2f mouvement{ 0.f, 0.f };
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A)
+                || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Left)) {
+                mouvement.x -= 1.f;
             }
-            else {
-                window.draw(planteGauche);
-                window.draw(planteDroite);
-                window.draw(decorationMur);
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D)
+                || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Right)) {
+                mouvement.x += 1.f;
             }
-        }
-
-        window.draw(barreHud);
-        std::ostringstream hud;
-        hud << "Chambre : " << (joueur->chambreActuelle ? joueur->chambreActuelle->nom : "Aucune")
-            << "    |    Temps : " << partie.chronometre.tempsRestant << "s"
-            << "    |    Score : " << partie.score.points << " pts"
-            << "    |    Indices : " << partie.mystere.indicesDecouverts.size();
-
-        sf::Text texteHud(font, hud.str(), 18);
-        texteHud.setPosition({ 60.f, 35.f });
-        texteHud.setFillColor(sf::Color::White);
-        window.draw(texteHud);
-
-        sf::Text titreObj(font, "Objets dans la chambre (cliquez pour ramasser) :", 18);
-        titreObj.setPosition({ 40.f, 105.f });
-        titreObj.setFillColor(sf::Color(235, 200, 110));
-        window.draw(titreObj);
-
-        if (joueur->chambreActuelle) {
-            if (joueur->chambreActuelle->objets.empty()) {
-                sf::Text vide(font, "Aucun objet restant dans cette piece.", 16);
-                vide.setPosition({ 40.f, 150.f });
-                vide.setFillColor(sf::Color(160, 165, 180));
-                window.draw(vide);
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W)
+                || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Up)) {
+                mouvement.y -= 1.f;
             }
-            else {
-                for (size_t i = 0; i < joueur->chambreActuelle->objets.size(); ++i) {
-                    sf::RectangleShape carte({ 540.f, 46.f });
-                    carte.setPosition({ 40.f, 145.f + static_cast<float>(i) * 58.f });
-                    carte.setFillColor(sf::Color(46, 52, 68));
-                    carte.setOutlineThickness(1.f);
-                    carte.setOutlineColor(sf::Color(115, 130, 160));
-                    window.draw(carte);
+            if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S)
+                || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Down)) {
+                mouvement.y += 1.f;
+            }
 
-                    std::string libelle = joueur->chambreActuelle->objets[i]->getNom()
-                        + " - " + joueur->chambreActuelle->objets[i]->getDescription();
-                    sf::Text nomObj(font, libelle, 15);
-                    nomObj.setPosition({ 54.f, 157.f + static_cast<float>(i) * 58.f });
-                    nomObj.setFillColor(sf::Color::White);
-                    window.draw(nomObj);
+            if (mouvement.x != 0.f || mouvement.y != 0.f) {
+                const float longueur = std::hypot(mouvement.x, mouvement.y);
+                mouvement.x /= longueur;
+                mouvement.y /= longueur;
+                directionJoueur = mouvement;
+                joueurMarche = true;
+
+                const std::vector<sf::FloatRect> obstacles = dansGrenier
+                    ? std::vector<sf::FloatRect>{
+                        sf::FloatRect({ 89.f, 145.f }, { 132.f, 31.f }),
+                        sf::FloatRect({ 274.f, 265.f }, { 99.f, 60.f }),
+                        sf::FloatRect({ 420.f, 342.f }, { 115.f, 43.f })
+                    }
+                    : std::vector<sf::FloatRect>{
+                        sf::FloatRect({ 89.f, 145.f }, { 132.f, 31.f }),
+                        sf::FloatRect({ 274.f, 265.f }, { 99.f, 60.f }),
+                        sf::FloatRect({ 420.f, 342.f }, { 115.f, 43.f })
+                    };
+
+                sf::Vector2f prochaine = positionJoueur;
+                prochaine.x = std::clamp(positionJoueur.x + mouvement.x * 170.f * delta, 72.f, 568.f);
+                bool collision = false;
+                for (const auto& obstacle : obstacles) {
+                    collision = collision || chevauchementJoueur(prochaine, obstacle);
+                }
+                if (!collision) {
+                    positionJoueur.x = prochaine.x;
+                }
+
+                prochaine = positionJoueur;
+                prochaine.y = std::clamp(positionJoueur.y + mouvement.y * 170.f * delta, 155.f, 420.f);
+                collision = false;
+                for (const auto& obstacle : obstacles) {
+                    collision = collision || chevauchementJoueur(prochaine, obstacle);
+                }
+                if (!collision) {
+                    positionJoueur.y = prochaine.y;
                 }
             }
         }
 
-        window.draw(panneauDroit);
-        sf::Text titreInv(font, "Inventaire du joueur", 20);
-        titreInv.setPosition({ 660.f, 110.f });
-        titreInv.setFillColor(sf::Color(125, 220, 165));
-        window.draw(titreInv);
+        window.clear(sf::Color(22, 25, 34));
+        mur.setFillColor(dansGrenier ? sf::Color(75, 69, 63) : sf::Color(111, 76, 57));
+        sol.setFillColor(dansGrenier ? sf::Color(79, 70, 57) : sf::Color(133, 91, 55));
+        window.draw(mur);
+        window.draw(sol);
 
-        if (inventaire->objets.empty()) {
-            sf::Text invVide(font, "(Inventaire vide)", 16);
-            invVide.setPosition({ 660.f, 155.f });
-            invVide.setFillColor(sf::Color(160, 165, 180));
-            window.draw(invVide);
+        sf::RectangleShape ligneMur({ 528.f, 7.f });
+        ligneMur.setPosition({ 56.f, 130.f });
+        ligneMur.setFillColor(dansGrenier ? sf::Color(132, 117, 96) : sf::Color(174, 123, 75));
+        window.draw(ligneMur);
+
+        for (int x = 56; x < 584; x += 44) {
+            sf::RectangleShape joint({ 2.f, 300.f });
+            joint.setPosition({ static_cast<float>(x), 130.f });
+            joint.setFillColor(sf::Color(56, 42, 34, 100));
+            window.draw(joint);
         }
-        else {
-            for (size_t i = 0; i < inventaire->objets.size(); ++i) {
-                sf::Text item(font, "- " + inventaire->objets[i]->getNom(), 16);
-                item.setPosition({ 660.f, 155.f + static_cast<float>(i) * 30.f });
-                item.setFillColor(sf::Color::White);
-                window.draw(item);
+        for (int y = 174; y < 430; y += 44) {
+            sf::RectangleShape joint({ 528.f, 2.f });
+            joint.setPosition({ 56.f, static_cast<float>(y) });
+            joint.setFillColor(sf::Color(56, 42, 34, 100));
+            window.draw(joint);
+        }
+
+        tapis.setFillColor(dansGrenier ? sf::Color(81, 77, 70) : sf::Color(116, 49, 45));
+        window.draw(tapis);
+
+        meuble.setFillColor(sf::Color(100, 58, 38));
+        meuble.setOutlineThickness(2.f);
+        meuble.setOutlineColor(sf::Color(55, 35, 25));
+        window.draw(meuble);
+        meubleDessus.setFillColor(sf::Color(166, 112, 62));
+        window.draw(meubleDessus);
+        for (int i = 0; i < 3; ++i) {
+            tiroir.setPosition({ 98.f + static_cast<float>(i) * 36.f, 152.f });
+            tiroir.setFillColor(sf::Color(133, 81, 48));
+            window.draw(tiroir);
+        }
+
+        table.setPosition({ 280.f, 271.f });
+        table.setFillColor(sf::Color(92, 54, 35));
+        window.draw(table);
+        tableDessus.setPosition({ 276.f, 266.f });
+        tableDessus.setFillColor(sf::Color(171, 116, 66));
+        window.draw(tableDessus);
+
+        if (decorCharge) {
+            window.draw(planteGauche);
+            window.draw(planteDroite);
+            window.draw(cadre);
+        }
+
+        const sf::Vector2f positionPorte = dansGrenier
+            ? sf::Vector2f{ 41.f, 248.f }
+            : sf::Vector2f{ 577.f, 248.f };
+        porteVisuelle.setPosition(positionPorte);
+        porteVisuelle.setFillColor(!dansGrenier && porteGrenier->estVerrouillee
+            ? sf::Color(93, 49, 35)
+            : sf::Color(126, 83, 48));
+        porteVisuelle.setOutlineThickness(2.f);
+        porteVisuelle.setOutlineColor(sf::Color(52, 34, 25));
+        window.draw(porteVisuelle);
+        poignee.setPosition({ positionPorte.x + (dansGrenier ? 16.f : 3.f), positionPorte.y + 30.f });
+        window.draw(poignee);
+
+        Chambre* chambreActuelle = joueur->chambreActuelle;
+        if (chambreActuelle) {
+            for (Objet* objet : chambreActuelle->objets) {
+                dessinerObjet(window, objet, positionObjet(objet, dansGrenier));
             }
         }
 
-        sf::Text etatMystere(
-            font,
-            std::string("Mystere : ") + (partie.mystere.secretRevele ? "REVELE !" : "Non resolu"),
-            17
-        );
-        etatMystere.setPosition({ 660.f, 465.f });
-        etatMystere.setFillColor(partie.mystere.secretRevele ? sf::Color(125, 235, 145) : sf::Color(235, 150, 120));
-        window.draw(etatMystere);
+        sf::CircleShape pointEnigme(13.f);
+        pointEnigme.setOrigin({ 13.f, 13.f });
+        pointEnigme.setPosition({ 390.f, 222.f });
+        pointEnigme.setFillColor(sf::Color(230, 190, 88));
+        pointEnigme.setOutlineThickness(3.f);
+        pointEnigme.setOutlineColor(sf::Color(99, 65, 29));
+        window.draw(pointEnigme);
+        dessinerTexte(window, font, "?", 18, { 385.f, 211.f }, sf::Color(51, 39, 25));
 
-        window.draw(btnEnigme);
-        sf::Text txtEnigme(font, "Resoudre Enigme", 17);
-        txtEnigme.setPosition({ 68.f, 493.f });
-        txtEnigme.setFillColor(sf::Color::White);
-        window.draw(txtEnigme);
+        const Objet* objetPorte = inventaire->objets.empty() ? nullptr : inventaire->objets.back();
+        dessinerJoueur(window, positionJoueur, joueurMarche, horlogeAnimation.getElapsedTime().asSeconds(),
+            directionJoueur, objetPorte);
 
-        window.draw(btnPorte);
-        std::string labelPorte = (joueur->chambreActuelle == salon) ? "Aller au Grenier" : "Retour au Salon";
-        sf::Text txtPorte(font, labelPorte, 17);
-        txtPorte.setPosition({ 315.f, 493.f });
-        txtPorte.setFillColor(sf::Color::White);
-        window.draw(txtPorte);
+        window.draw(barreHud);
+        std::ostringstream hud;
+        hud << "Piece : " << (chambreActuelle ? chambreActuelle->nom : "Aucune")
+            << "   |   Temps : " << partie.chronometre.tempsRestant << " s"
+            << "   |   Score : " << partie.score.points
+            << "   |   Indices : " << partie.mystere.indicesDecouverts.size();
+        dessinerTexte(window, font, hud.str(), 18, { 60.f, 35.f });
 
-        window.draw(btnRejouer);
-        sf::Text txtRejouer(font, "Rejouer", 17);
-        txtRejouer.setPosition({ 855.f, 553.f });
-        txtRejouer.setFillColor(sf::Color::White);
-        window.draw(txtRejouer);
+        window.draw(panneauInventaire);
+        dessinerTexte(window, font, "INVENTAIRE", 21, { 662.f, 111.f }, sf::Color(125, 220, 165));
+        if (inventaire->objets.empty()) {
+            dessinerTexte(window, font, "Vide - approchez-vous d'un objet", 15, { 662.f, 158.f },
+                sf::Color(180, 185, 198));
+        }
+        else {
+            for (size_t i = 0; i < inventaire->objets.size(); ++i) {
+                const float y = 155.f + static_cast<float>(i) * 38.f;
+                dessinerObjet(window, inventaire->objets[i], { 676.f, y + 9.f });
+                dessinerTexte(window, font, inventaire->objets[i]->getNom(), 16, { 699.f, y });
+            }
+        }
 
-        sf::Text txtMsg(font, messageEtat, 16);
-        txtMsg.setPosition({ 40.f, 550.f });
-        txtMsg.setFillColor(sf::Color(180, 225, 255));
-        window.draw(txtMsg);
+        sf::RectangleShape separation({ 292.f, 2.f });
+        separation.setPosition({ 662.f, 360.f });
+        separation.setFillColor(sf::Color(95, 110, 140));
+        window.draw(separation);
+        dessinerTexte(window, font,
+            std::string("Mystere : ") + (partie.mystere.secretRevele ? "RESOLU" : "a decouvrir"),
+            16, { 662.f, 380.f }, partie.mystere.secretRevele
+                ? sf::Color(125, 235, 145) : sf::Color(235, 175, 125));
+
+        if (!modeSaisieEnigme && !partie.verifierFinPartie()) {
+            std::string interaction;
+            if (distanceBetween(positionJoueur, dansGrenier
+                ? sf::Vector2f{ 72.f, 278.f } : sf::Vector2f{ 572.f, 278.f }) < 54.f) {
+                interaction = "E : passer la porte";
+            }
+            else {
+                bool objetProche = false;
+                if (chambreActuelle) {
+                    for (Objet* objet : chambreActuelle->objets) {
+                        objetProche = objetProche
+                            || distanceBetween(positionJoueur, positionObjet(objet, dansGrenier)) < 45.f;
+                    }
+                }
+                if (objetProche) {
+                    interaction = "E : ramasser l'objet";
+                }
+                else if (distanceBetween(positionJoueur, { 390.f, 222.f }) < 58.f) {
+                    interaction = "E : examiner l'enigme";
+                }
+            }
+            if (!interaction.empty()) {
+                dessinerTexte(window, font, interaction, 16, { 210.f, 454.f }, sf::Color(255, 225, 125));
+            }
+        }
+
+        window.draw(boutonEnigme);
+        dessinerTexte(window, font, "Examiner l'enigme", 15, { 57.f, 502.f });
+        window.draw(boutonRejouer);
+        dessinerTexte(window, font, "Rejouer", 16, { 878.f, 501.f });
+        dessinerTexte(window, font, "Deplacement : WASD ou fleches     Interagir : E     Enigme : approchez-vous du ?",
+            15, { 40.f, 548.f }, sf::Color(198, 208, 222));
+        dessinerTexte(window, font, messageEtat, 15, { 40.f, 578.f }, sf::Color(180, 225, 255));
 
         if (modeSaisieEnigme) {
-            sf::Text txtSaisie(font, "Votre reponse : " + saisieReponse + "_", 17);
-            txtSaisie.setPosition({ 40.f, 585.f });
-            txtSaisie.setFillColor(sf::Color::Yellow);
-            window.draw(txtSaisie);
+            sf::RectangleShape boiteReponse({ 540.f, 42.f });
+            boiteReponse.setPosition({ 40.f, 584.f });
+            boiteReponse.setFillColor(sf::Color(35, 39, 52));
+            boiteReponse.setOutlineThickness(1.f);
+            boiteReponse.setOutlineColor(sf::Color(235, 200, 110));
+            window.draw(boiteReponse);
+            dessinerTexte(window, font, "Reponse : " + saisieReponse + "_ (Entree pour valider)",
+                16, { 52.f, 594.f }, sf::Color::Yellow);
         }
 
         window.display();
     }
 
-    // --- 5. Liberation memoire ---
     delete cleGrenier;
     delete indice1;
     delete bougie;
-    delete enigme1;
-    delete enigme2;
+    delete enigmeSalon;
+    delete enigmeGrenier;
     delete porteSalon;
     delete porteGrenier;
     delete salon;
@@ -398,6 +703,5 @@ int main() {
     delete inventaire;
     delete joueur;
     delete maison;
-
     return 0;
 }
