@@ -180,6 +180,11 @@
     <ClInclude Include="Porte.h" />
     <ClInclude Include="Score.h" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="assets\roguelikeIndoor_transparent.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
