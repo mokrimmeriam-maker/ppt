@@ -738,17 +738,17 @@ int main() {
         dessinerTexte(window, font, "Rejouer", 16, { 878.f, 501.f });
         dessinerTexte(window, font, "Deplacement : WASD ou fleches     Interagir : E     Enigme : approchez-vous du ?",
             15, { 40.f, 548.f }, sf::Color(198, 208, 222));
-        dessinerTexte(window, font, messageEtat, 15, { 40.f, 578.f }, sf::Color(180, 225, 255));
+        dessinerTexte(window, font, messageEtat, 15, { 40.f, 568.f }, sf::Color(180, 225, 255));
 
         if (modeSaisieEnigme) {
-            sf::RectangleShape boiteReponse({ 540.f, 42.f });
-            boiteReponse.setPosition({ 40.f, 584.f });
+            sf::RectangleShape boiteReponse({ 540.f, 40.f });
+            boiteReponse.setPosition({ 40.f, 590.f });
             boiteReponse.setFillColor(sf::Color(35, 39, 52));
             boiteReponse.setOutlineThickness(1.f);
             boiteReponse.setOutlineColor(sf::Color(235, 200, 110));
             window.draw(boiteReponse);
             dessinerTexte(window, font, "Reponse : " + saisieReponse + "_ (Entree pour valider)",
-                16, { 52.f, 594.f }, sf::Color::Yellow);
+                16, { 52.f, 599.f }, sf::Color::Yellow);
         }
 
         window.display();
