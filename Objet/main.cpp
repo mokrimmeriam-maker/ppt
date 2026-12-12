@@ -33,15 +33,17 @@ float distanceBetween(sf::Vector2f a, sf::Vector2f b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
 
-sf::Vector2f positionObjet(const Objet* objet, bool dansGrenier) {
-    if (dansGrenier) {
-        return { 0.f, 0.f };
-    }
-
+sf::Vector2f positionObjet(const Objet* objet) {
     if (objet->getNom() == "Bougie") {
         return { 165.f, 240.f };
     }
     if (objet->getNom() == "Parchemin") {
+        return { 322.f, 345.f };
+    }
+    if (objet->getNom() == "Recette") {
+        return { 165.f, 240.f };
+    }
+    if (objet->getNom() == "Livre ancien") {
         return { 322.f, 345.f };
     }
     return { 395.f, 245.f };
@@ -179,30 +181,52 @@ void dessinerTexte(sf::RenderWindow& window, const sf::Font& font, const std::st
 }
 
 int main() {
-    Cle* cleGrenier = new Cle("Cle rouillee", "Ouvre la porte du grenier.");
+    Cle* cleGrenier = new Cle("Cle rouillee", "Ouvre la porte entre le Salon et la Cuisine.");
     Indice* indice1 = new Indice("Parchemin", "Un vieux papier.", "Suite de nombres premiers : 2, 3, 5, 7...");
     ObjetInteractif* bougie = new ObjetInteractif("Bougie", "Eclaire les recoins de la piece.");
+    Indice* recette = new Indice(
+        "Recette", "Une note posee dans la cuisine.", "La suite de Fibonacci commence par 1, 1, 2, 3, 5...");
+    ObjetInteractif* livreAncien = new ObjetInteractif(
+        "Livre ancien", "Un livre ouvert sur une suite de nombres.");
 
     EnigmeLogique* enigmeSalon = new EnigmeLogique(
         "Quel nombre suit logiquement : 2, 3, 5, 7 ?", "11", 2, false);
-    EnigmeObservation* enigmeGrenier = new EnigmeObservation(
-        "Combien d'objets y avait-il au depart dans le salon ?", "3", 1, false);
+    Porte* porteSalonCuisine = new Porte(true, cleGrenier);
+    Porte* porteCuisineBibliotheque = new Porte(false, nullptr);
+    Porte* porteBibliothequeGrenier = new Porte(false, nullptr);
 
-    Porte* porteSalon = new Porte(false, nullptr);
-    Porte* porteGrenier = new Porte(true, cleGrenier);
-
-    Chambre* salon = new Chambre("Salon", 1, porteSalon);
+    Chambre* salon = new Chambre("Salon", 1, porteSalonCuisine);
     salon->ajouterObjet(bougie);
     salon->ajouterObjet(indice1);
     salon->ajouterObjet(cleGrenier);
     salon->enigmes.push_back(enigmeSalon);
 
-    Chambre* grenier = new Chambre("Grenier", 3, porteGrenier);
+    EnigmeObservation* enigmeCuisine = new EnigmeObservation(
+        "Combien de bougies avez-vous trouvees dans le manoir ?", "1", 1, false);
+    Chambre* cuisine = new Chambre("Cuisine", 1, porteCuisineBibliotheque);
+    cuisine->ajouterObjet(recette);
+    cuisine->enigmes.push_back(enigmeCuisine);
+
+    EnigmeLogique* enigmeBibliotheque = new EnigmeLogique(
+        "Quel nombre suit logiquement : 1, 1, 2, 3, 5 ?", "8", 2, false);
+    Chambre* bibliotheque = new Chambre("Bibliotheque", 2, porteBibliothequeGrenier);
+    bibliotheque->ajouterObjet(livreAncien);
+    bibliotheque->enigmes.push_back(enigmeBibliotheque);
+
+    EnigmeObservation* enigmeGrenier = new EnigmeObservation(
+        "Combien d'objets y avait-il au depart dans le salon ?", "3", 1, false);
+    Chambre* grenier = new Chambre("Grenier", 3, nullptr);
     grenier->enigmes.push_back(enigmeGrenier);
 
     Maison* maison = new Maison("Manoir Mystere");
     maison->ajouterChambre(salon);
+    maison->ajouterChambre(cuisine);
+    maison->ajouterChambre(bibliotheque);
     maison->ajouterChambre(grenier);
+    const std::vector<Chambre*> chambres = { salon, cuisine, bibliotheque, grenier };
+    const std::vector<Porte*> portesVersSuite = {
+        porteSalonCuisine, porteCuisineBibliotheque, porteBibliothequeGrenier
+    };
 
     Inventaire* inventaire = new Inventaire();
     Joueur* joueur = new Joueur("Meriam", inventaire, salon);
@@ -298,7 +322,10 @@ int main() {
 
     while (window.isOpen()) {
         const float delta = std::min(horlogeDeplacement.restart().asSeconds(), 0.05f);
-        bool dansGrenier = joueur->chambreActuelle == grenier;
+        size_t indexChambre = static_cast<size_t>(
+            std::distance(chambres.begin(),
+                std::find(chambres.begin(), chambres.end(), joueur->chambreActuelle)));
+        bool dansGrenier = indexChambre == chambres.size() - 1;
         const bool partieTerminee = partie.verifierFinPartie();
 
         if (horlogeJeu.getElapsedTime().asSeconds() >= 1.f && !partieTerminee) {
@@ -352,7 +379,7 @@ int main() {
                     float distanceObjet = 45.f;
                     if (chambre) {
                         for (Objet* objet : chambre->objets) {
-                            const float distance = distanceBetween(positionJoueur, positionObjet(objet, dansGrenier));
+                            const float distance = distanceBetween(positionJoueur, positionObjet(objet));
                             if (distance < distanceObjet) {
                                 distanceObjet = distance;
                                 objetProche = objet;
@@ -375,28 +402,31 @@ int main() {
                         partie.score.ajouterPoints(10);
                     }
                     else {
-                        const sf::Vector2f positionPorte = dansGrenier
-                            ? sf::Vector2f{ 72.f, 278.f }
-                            : sf::Vector2f{ 572.f, 278.f };
-                        if (distanceBetween(positionJoueur, positionPorte) < 54.f) {
-                            if (dansGrenier) {
-                                joueur->exploreChambre(salon);
+                        const bool presPorteGauche = indexChambre > 0
+                            && distanceBetween(positionJoueur, { 72.f, 278.f }) < 54.f;
+                        const bool presPorteDroite = indexChambre + 1 < chambres.size()
+                            && distanceBetween(positionJoueur, { 572.f, 278.f }) < 54.f;
+                        if (presPorteGauche || presPorteDroite) {
+                            if (presPorteGauche) {
+                                joueur->exploreChambre(chambres[indexChambre - 1]);
                                 positionJoueur = { 548.f, 278.f };
-                                messageEtat = "Vous revenez dans le Salon.";
+                                messageEtat = "Vous entrez dans : " + joueur->chambreActuelle->nom + ".";
                             }
                             else {
                                 Cle* cle = dynamic_cast<Cle*>(inventaire->chercherObjet("Cle rouillee"));
-                                const bool premiereOuverture = porteGrenier->estVerrouillee;
-                                if (porteGrenier->deverrouiller(cle)) {
-                                    porteGrenier->ouvrir();
-                                    joueur->exploreChambre(grenier);
+                                Porte* porte = portesVersSuite[indexChambre];
+                                const bool premiereOuverture = porte->estVerrouillee;
+                                if (porte->deverrouiller(cle)) {
+                                    porte->ouvrir();
+                                    joueur->exploreChambre(chambres[indexChambre + 1]);
                                     positionJoueur = { 94.f, 278.f };
                                     if (premiereOuverture) {
                                         partie.score.ajouterPoints(40);
-                                        messageEtat = "La cle ouvre la porte. Vous entrez dans le Grenier (+40).";
+                                        messageEtat = "La cle ouvre la porte. Vous entrez dans "
+                                            + joueur->chambreActuelle->nom + " (+40).";
                                     }
                                     else {
-                                        messageEtat = "Vous entrez dans le Grenier.";
+                                        messageEtat = "Vous entrez dans : " + joueur->chambreActuelle->nom + ".";
                                     }
                                 }
                                 else {
@@ -405,9 +435,7 @@ int main() {
                             }
                         }
                         else {
-                            const sf::Vector2f positionEnigme = dansGrenier
-                                ? sf::Vector2f{ 390.f, 222.f }
-                                : sf::Vector2f{ 390.f, 222.f };
+                            const sf::Vector2f positionEnigme{ 390.f, 222.f };
                             if (distanceBetween(positionJoueur, positionEnigme) < 58.f && chambre) {
                                 enigmeActive = chambre->choisirEnigmeAleatoire();
                                 if (enigmeActive && !enigmeActive->estResolue) {
@@ -437,8 +465,12 @@ int main() {
                         partie.recommencer();
                         joueur->chambreActuelle = salon;
                         salon->objets = { bougie, indice1, cleGrenier };
-                        porteGrenier->estVerrouillee = true;
+                        cuisine->objets = { recette };
+                        bibliotheque->objets = { livreAncien };
+                        porteSalonCuisine->estVerrouillee = true;
                         enigmeSalon->estResolue = false;
+                        enigmeCuisine->estResolue = false;
+                        enigmeBibliotheque->estResolue = false;
                         enigmeGrenier->estResolue = false;
                         inventaire->objets.clear();
                         positionJoueur = { 142.f, 294.f };
@@ -465,7 +497,10 @@ int main() {
             }
         }
 
-        dansGrenier = joueur->chambreActuelle == grenier;
+        indexChambre = static_cast<size_t>(
+            std::distance(chambres.begin(),
+                std::find(chambres.begin(), chambres.end(), joueur->chambreActuelle)));
+        dansGrenier = indexChambre == chambres.size() - 1;
         joueurMarche = false;
         if (!modeSaisieEnigme && !partie.verifierFinPartie()) {
             sf::Vector2f mouvement{ 0.f, 0.f };
@@ -528,14 +563,33 @@ int main() {
         }
 
         window.clear(sf::Color(22, 25, 34));
-        mur.setFillColor(dansGrenier ? sf::Color(75, 69, 63) : sf::Color(111, 76, 57));
-        sol.setFillColor(dansGrenier ? sf::Color(79, 70, 57) : sf::Color(133, 91, 55));
+        if (indexChambre == 0) {
+            mur.setFillColor(sf::Color(111, 76, 57));
+            sol.setFillColor(sf::Color(133, 91, 55));
+            tapis.setFillColor(sf::Color(116, 49, 45));
+        }
+        else if (indexChambre == 1) {
+            mur.setFillColor(sf::Color(91, 88, 59));
+            sol.setFillColor(sf::Color(124, 112, 72));
+            tapis.setFillColor(sf::Color(74, 101, 63));
+        }
+        else if (indexChambre == 2) {
+            mur.setFillColor(sf::Color(67, 76, 99));
+            sol.setFillColor(sf::Color(83, 91, 111));
+            tapis.setFillColor(sf::Color(73, 54, 91));
+        }
+        else {
+            mur.setFillColor(sf::Color(75, 69, 63));
+            sol.setFillColor(sf::Color(79, 70, 57));
+            tapis.setFillColor(sf::Color(81, 77, 70));
+        }
         window.draw(mur);
         window.draw(sol);
 
         sf::RectangleShape ligneMur({ 528.f, 7.f });
         ligneMur.setPosition({ 56.f, 130.f });
-        ligneMur.setFillColor(dansGrenier ? sf::Color(132, 117, 96) : sf::Color(174, 123, 75));
+        ligneMur.setFillColor(indexChambre == 0
+            ? sf::Color(174, 123, 75) : sf::Color(132, 117, 96));
         window.draw(ligneMur);
 
         for (int x = 56; x < 584; x += 44) {
@@ -551,7 +605,6 @@ int main() {
             window.draw(joint);
         }
 
-        tapis.setFillColor(dansGrenier ? sf::Color(81, 77, 70) : sf::Color(116, 49, 45));
         window.draw(tapis);
 
         meuble.setFillColor(sf::Color(100, 58, 38));
@@ -579,23 +632,30 @@ int main() {
             window.draw(cadre);
         }
 
-        const sf::Vector2f positionPorte = dansGrenier
-            ? sf::Vector2f{ 41.f, 248.f }
-            : sf::Vector2f{ 577.f, 248.f };
-        porteVisuelle.setPosition(positionPorte);
-        porteVisuelle.setFillColor(!dansGrenier && porteGrenier->estVerrouillee
-            ? sf::Color(93, 49, 35)
-            : sf::Color(126, 83, 48));
+        porteVisuelle.setFillColor(sf::Color(126, 83, 48));
         porteVisuelle.setOutlineThickness(2.f);
         porteVisuelle.setOutlineColor(sf::Color(52, 34, 25));
-        window.draw(porteVisuelle);
-        poignee.setPosition({ positionPorte.x + (dansGrenier ? 16.f : 3.f), positionPorte.y + 30.f });
-        window.draw(poignee);
+        if (indexChambre > 0) {
+            porteVisuelle.setPosition({ 41.f, 248.f });
+            window.draw(porteVisuelle);
+            poignee.setPosition({ 57.f, 278.f });
+            window.draw(poignee);
+        }
+        if (indexChambre + 1 < chambres.size()) {
+            const bool porteVerrouillee = portesVersSuite[indexChambre]->estVerrouillee;
+            porteVisuelle.setPosition({ 577.f, 248.f });
+            porteVisuelle.setFillColor(porteVerrouillee
+                ? sf::Color(93, 49, 35)
+                : sf::Color(126, 83, 48));
+            window.draw(porteVisuelle);
+            poignee.setPosition({ 580.f, 278.f });
+            window.draw(poignee);
+        }
 
         Chambre* chambreActuelle = joueur->chambreActuelle;
         if (chambreActuelle) {
             for (Objet* objet : chambreActuelle->objets) {
-                dessinerObjet(window, objet, positionObjet(objet, dansGrenier));
+                dessinerObjet(window, objet, positionObjet(objet));
             }
         }
 
@@ -614,7 +674,8 @@ int main() {
 
         window.draw(barreHud);
         std::ostringstream hud;
-        hud << "Piece : " << (chambreActuelle ? chambreActuelle->nom : "Aucune")
+        hud << "Piece " << (indexChambre + 1) << "/" << chambres.size()
+            << " : " << (chambreActuelle ? chambreActuelle->nom : "Aucune")
             << "   |   Temps : " << partie.chronometre.tempsRestant << " s"
             << "   |   Score : " << partie.score.points
             << "   |   Indices : " << partie.mystere.indicesDecouverts.size();
@@ -645,8 +706,10 @@ int main() {
 
         if (!modeSaisieEnigme && !partie.verifierFinPartie()) {
             std::string interaction;
-            if (distanceBetween(positionJoueur, dansGrenier
-                ? sf::Vector2f{ 72.f, 278.f } : sf::Vector2f{ 572.f, 278.f }) < 54.f) {
+            if ((indexChambre > 0
+                    && distanceBetween(positionJoueur, { 72.f, 278.f }) < 54.f)
+                || (indexChambre + 1 < chambres.size()
+                    && distanceBetween(positionJoueur, { 572.f, 278.f }) < 54.f)) {
                 interaction = "E : passer la porte";
             }
             else {
@@ -654,7 +717,7 @@ int main() {
                 if (chambreActuelle) {
                     for (Objet* objet : chambreActuelle->objets) {
                         objetProche = objetProche
-                            || distanceBetween(positionJoueur, positionObjet(objet, dansGrenier)) < 45.f;
+                            || distanceBetween(positionJoueur, positionObjet(objet)) < 45.f;
                     }
                 }
                 if (objetProche) {
@@ -694,11 +757,18 @@ int main() {
     delete cleGrenier;
     delete indice1;
     delete bougie;
+    delete recette;
+    delete livreAncien;
     delete enigmeSalon;
+    delete enigmeCuisine;
+    delete enigmeBibliotheque;
     delete enigmeGrenier;
-    delete porteSalon;
-    delete porteGrenier;
+    delete porteSalonCuisine;
+    delete porteCuisineBibliotheque;
+    delete porteBibliothequeGrenier;
     delete salon;
+    delete cuisine;
+    delete bibliotheque;
     delete grenier;
     delete inventaire;
     delete joueur;
