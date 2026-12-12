@@ -65,6 +65,25 @@ int main() {
     sf::RenderWindow window(sf::VideoMode({ 1020u, 640u }), "Jeu Escape - Manoir Mystere");
     window.setFramerateLimit(60);
 
+    sf::Texture decorTexture;
+    const bool decorCharge = decorTexture.loadFromFile("assets/roguelikeIndoor_transparent.png");
+    if (!decorCharge) {
+        std::cerr << "Impossible de charger assets/roguelikeIndoor_transparent.png\n";
+    }
+    decorTexture.setSmooth(false);
+
+    sf::Sprite planteGauche(decorTexture, sf::IntRect({ 272, 0 }, { 16, 16 }));
+    planteGauche.setScale({ 3.f, 3.f });
+    planteGauche.setPosition({ 48.f, 398.f });
+
+    sf::Sprite planteDroite(decorTexture, sf::IntRect({ 288, 0 }, { 16, 16 }));
+    planteDroite.setScale({ 3.f, 3.f });
+    planteDroite.setPosition({ 544.f, 398.f });
+
+    sf::Sprite decorationMur(decorTexture, sf::IntRect({ 304, 0 }, { 16, 16 }));
+    decorationMur.setScale({ 2.f, 2.f });
+    decorationMur.setPosition({ 292.f, 315.f });
+
     sf::Font font;
     if (!font.openFromFile("arial.ttf")) {
         font.openFromFile("C:/Windows/Fonts/arial.ttf");
@@ -101,6 +120,18 @@ int main() {
     panneauDroit.setFillColor(sf::Color(35, 39, 52));
     panneauDroit.setOutlineThickness(1.5f);
     panneauDroit.setOutlineColor(sf::Color(95, 110, 140));
+
+    sf::RectangleShape murPiece({ 560.f, 252.f });
+    murPiece.setPosition({ 40.f, 95.f });
+
+    sf::RectangleShape solPiece({ 560.f, 118.f });
+    solPiece.setPosition({ 40.f, 347.f });
+
+    sf::RectangleShape plinthe({ 560.f, 8.f });
+    plinthe.setPosition({ 40.f, 343.f });
+
+    sf::RectangleShape jointSol({ 2.f, 118.f });
+    jointSol.setFillColor(sf::Color(49, 37, 34));
 
     // --- 3. Boucle principale du jeu ---
     while (window.isOpen()) {
@@ -223,6 +254,29 @@ int main() {
 
         // --- 4. Dessin de l'interface ---
         window.clear(sf::Color(22, 25, 34));
+
+        const bool dansGrenier = joueur->chambreActuelle == grenier;
+        murPiece.setFillColor(dansGrenier ? sf::Color(73, 67, 61) : sf::Color(104, 73, 57));
+        solPiece.setFillColor(dansGrenier ? sf::Color(67, 59, 49) : sf::Color(105, 70, 43));
+        plinthe.setFillColor(dansGrenier ? sf::Color(125, 111, 91) : sf::Color(157, 111, 66));
+
+        window.draw(murPiece);
+        window.draw(solPiece);
+        window.draw(plinthe);
+        for (int x = 96; x < 600; x += 56) {
+            jointSol.setPosition({ static_cast<float>(x), 347.f });
+            window.draw(jointSol);
+        }
+        if (decorCharge) {
+            if (dansGrenier) {
+                window.draw(decorationMur);
+            }
+            else {
+                window.draw(planteGauche);
+                window.draw(planteDroite);
+                window.draw(decorationMur);
+            }
+        }
 
         window.draw(barreHud);
         std::ostringstream hud;
